@@ -47,8 +47,18 @@ class Pc60Parser(
 
             val pkt = IntArray(total) { buf[it] }
             repeat(total) { buf.removeAt(0) }
-            handle(pkt)
+            if (crcMaxim(pkt, total - 1) == pkt[total - 1]) handle(pkt)
         }
+    }
+
+    /** CRC-8 Maxim (reflejado, 0x8C) sobre todo el paquete menos el último byte. */
+    private fun crcMaxim(p: IntArray, n: Int): Int {
+        var crc = 0
+        for (i in 0 until n) {
+            crc = crc xor p[i]
+            repeat(8) { crc = if (crc and 1 != 0) (crc ushr 1) xor 0x8C else crc ushr 1 }
+        }
+        return crc
     }
 
     private fun handle(p: IntArray) {

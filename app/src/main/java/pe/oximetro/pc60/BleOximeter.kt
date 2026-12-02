@@ -37,6 +37,7 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
     private val pendingReads = LinkedList<BluetoothGattCharacteristic>()
     private var retries = 0
     private var bytesReceived = 0L
+    @Volatile private var lastDataAt = 0L
 
     val isBluetoothOn: Boolean get() = adapter?.isEnabled == true
 
@@ -204,13 +205,18 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
 
     private fun deliver(value: ByteArray) {
         bytesReceived += value.size
+        lastDataAt = System.currentTimeMillis()
         val copy = value.copyOf()
         main.post { listener.onBytes(copy) }
     }
 
     private fun writeNextDescriptor(g: BluetoothGatt) {
         if (gatt != g) return
-        val d = pendingDescriptors.peek() ?: run { startReads(g); return }
+        val d = pendingDescriptors.peek() ?: run {
+            sendStartCommands(g)
+            main.postDelayed({ startReads(g) }, 1_500)
+            return
+        }
         @Suppress("DEPRECATION")
         val ok = if (Build.VERSION.SDK_INT >= 33) {
             g.writeDescriptor(d, d.value) == BluetoothStatusCodes.SUCCESS
@@ -249,7 +255,67 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
         if (!g.readCharacteristic(c)) main.postDelayed({ readNext(g) }, 200)
     }
 
-    // ---------------- PRUEBA DE COMANDOS DE INICIO ----------------
+    // ---------------- COMANDO DE INICIO (PC-60NW-1, módulo FFB0) ----------------
+    // Descubierto con el diagnóstico: el equipo no transmite hasta recibir
+    //   AA 55 0F 03 84 01 xx   (activar envío de parámetros)
+    // y responde AA 55 0F 03 04 01 CF. 0x85 activa el envío de la onda.
+
+    private fun writeRaw(g: BluetoothGatt, ch: BluetoothGattCharacteristic, data: ByteArray) {
+        val type = if (ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
+            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        if (Build.VERSION.SDK_INT >= 33) {
+            g.writeCharacteristic(ch, data, type)
+        } else {
+            @Suppress("DEPRECATION")
+            ch.writeType = type
+            @Suppress("DEPRECATION")
+            ch.value = data
+            @Suppress("DEPRECATION")
+            g.writeCharacteristic(ch)
+        }
+    }
+
+    private fun startCommands(): List<ByteArray> {
+        fun cmd(vararg body: Int): ByteArray {
+            val head = intArrayOf(0xAA, 0x55, 0x0F, body.size + 1) + body
+            return bytes(head + crc8(head, 0x31, true)) // CRC-8 Maxim, el que usa el equipo
+        }
+        return listOf(
+            bytes(intArrayOf(0xAA, 0x55, 0x0F, 0x03, 0x84, 0x01, 0x57)), // probado y funcionó
+            cmd(0x84, 0x01), // activar parámetros (CRC correcto)
+            cmd(0x85, 0x01), // activar onda
+        )
+    }
+
+    private fun sendStartCommands(g: BluetoothGatt) {
+        val targets = g.services.filter { it.uuid.toString().startsWith("0000ffb0") }
+            .flatMap { it.characteristics }
+            .filter { it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or
+                    BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0 }
+            .sortedByDescending { it.uuid.toString().startsWith("0000ffb2") } // FFB2 primero
+        if (targets.isEmpty()) return // otros modelos transmiten solos
+        log("Enviando comando de inicio…")
+        var delay = 0L
+        for (c in startCommands()) for (t in targets) {
+            main.postDelayed({ if (gatt == g) writeRaw(g, t, c) }, delay)
+            delay += 150
+        }
+        scheduleKeepAlive(g)
+    }
+
+    /** Si el equipo deja de mandar datos 4 s, se vuelve a enviar el comando de inicio. */
+    private fun scheduleKeepAlive(g: BluetoothGatt) {
+        main.postDelayed({
+            if (gatt != g) return@postDelayed
+            if (lastDataAt > 0 && System.currentTimeMillis() - lastDataAt > 4_000) {
+                log("Sin datos 4 s, reenviando comando de inicio")
+                lastDataAt = System.currentTimeMillis()
+                sendStartCommands(g)
+            } else scheduleKeepAlive(g)
+        }, 2_000)
+    }
+
+    // ---------------- PRUEBA DE COMANDOS (solo si nada funcionó) ----------------
 
     private data class Probe(val label: String, val ch: BluetoothGattCharacteristic, val data: ByteArray)
     private val probes = LinkedList<Probe>()
@@ -286,18 +352,7 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
         }
         lastProbe = "${pr.label} en ${short(pr.ch.uuid)}: ${pr.data.joinToString(" ") { "%02X".format(it) }}"
         log("→ $lastProbe")
-        val type = if (pr.ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
-            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-        if (Build.VERSION.SDK_INT >= 33) {
-            g.writeCharacteristic(pr.ch, pr.data, type)
-        } else {
-            @Suppress("DEPRECATION")
-            pr.ch.writeType = type
-            @Suppress("DEPRECATION")
-            pr.ch.value = pr.data
-            @Suppress("DEPRECATION")
-            g.writeCharacteristic(pr.ch)
-        }
+        writeRaw(g, pr.ch, pr.data)
         main.postDelayed({ nextProbe(g) }, 1_500)
     }
 

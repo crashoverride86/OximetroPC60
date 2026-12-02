@@ -19,11 +19,16 @@ class WaveView @JvmOverloads constructor(
     private var head = 0
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#00C853")
+        color = Color.parseColor("#00BFA5")
         strokeWidth = 5f
         style = Paint.Style.STROKE
     }
     private val path = Path()
+    private val empty = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#78909C")
+        textSize = 13 * resources.displayMetrics.density
+        textAlign = Paint.Align.CENTER
+    }
 
     fun add(samples: IntArray) {
         for (s in samples) {
@@ -37,8 +42,10 @@ class WaveView @JvmOverloads constructor(
     fun clear() { count = 0; head = 0; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(Color.parseColor("#101418"))
-        if (count < 2) return
+        if (count < 2) {
+            canvas.drawText("Onda de pulso: esperando señal", width / 2f, height / 2f, empty)
+            return
+        }
         val w = width.toFloat()
         val h = height.toFloat()
         val dx = w / (capacity - 1)
