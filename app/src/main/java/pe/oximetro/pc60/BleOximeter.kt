@@ -241,8 +241,107 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
 
     private fun readNext(g: BluetoothGatt) {
         if (gatt != g) return
-        val c = pendingReads.poll() ?: return
+        val c = pendingReads.poll() ?: run {
+            // Lecturas terminadas: si en 3 s no llega nada, probar comandos de inicio
+            main.postDelayed({ if (gatt == g && bytesReceived == 0L) startProbe(g) }, 3_000)
+            return
+        }
         if (!g.readCharacteristic(c)) main.postDelayed({ readNext(g) }, 200)
+    }
+
+    // ---------------- PRUEBA DE COMANDOS DE INICIO ----------------
+
+    private data class Probe(val label: String, val ch: BluetoothGattCharacteristic, val data: ByteArray)
+    private val probes = LinkedList<Probe>()
+    private var lastProbe: String? = null
+
+    /** Algunos módulos no transmiten hasta recibir algo. Probamos comandos típicos uno por uno. */
+    private fun startProbe(g: BluetoothGatt) {
+        val writable = g.services.flatMap { it.characteristics }.filter {
+            val p = it.properties
+            (p and (BluetoothGattCharacteristic.PROPERTY_WRITE or
+                    BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)) != 0 &&
+                    !it.uuid.toString().startsWith("00002a") // no tocar servicios estándar
+        }
+        if (writable.isEmpty()) { log("No hay canales para enviar comandos"); return }
+        probes.clear()
+        for (cmd in candidateCommands()) for (c in writable)
+            probes.add(Probe(cmd.first, c, cmd.second))
+        log("Sin datos. Probando ${probes.size} comandos de inicio…")
+        main.post { listener.onStatus("Probando comandos de inicio…", true) }
+        nextProbe(g)
+    }
+
+    private fun nextProbe(g: BluetoothGatt) {
+        if (gatt != g) return
+        if (bytesReceived > 0) {
+            log("✅ ¡Llegaron datos! Comando que funcionó: $lastProbe")
+            main.post { listener.onStatus("Conectado ✔  Recibiendo datos", true) }
+            return
+        }
+        val pr = probes.poll() ?: run {
+            log("❌ Ningún comando activó la transmisión.")
+            main.post { listener.onStatus("Conectado, pero el equipo no transmite", true) }
+            return
+        }
+        lastProbe = "${pr.label} en ${short(pr.ch.uuid)}: ${pr.data.joinToString(" ") { "%02X".format(it) }}"
+        log("→ $lastProbe")
+        val type = if (pr.ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
+            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        if (Build.VERSION.SDK_INT >= 33) {
+            g.writeCharacteristic(pr.ch, pr.data, type)
+        } else {
+            @Suppress("DEPRECATION")
+            pr.ch.writeType = type
+            @Suppress("DEPRECATION")
+            pr.ch.value = pr.data
+            @Suppress("DEPRECATION")
+            g.writeCharacteristic(pr.ch)
+        }
+        main.postDelayed({ nextProbe(g) }, 1_500)
+    }
+
+    /** Comandos candidatos: bytes sueltos y comandos del protocolo AA 55 0F con dos tipos de CRC. */
+    private fun candidateCommands(): List<Pair<String, ByteArray>> {
+        val list = ArrayList<Pair<String, ByteArray>>()
+        list.add("byte 00" to byteArrayOf(0x00))
+        list.add("byte FF" to byteArrayOf(0xFF.toByte()))
+        list.add("byte 01" to byteArrayOf(0x01))
+        // cuerpo del protocolo: token 0F, largo, comando, parámetro
+        val bodies = listOf(
+            "pedir versión" to intArrayOf(0x81),
+            "activar parámetros" to intArrayOf(0x84, 0x01),
+            "activar onda" to intArrayOf(0x85, 0x01),
+            "iniciar medición" to intArrayOf(0x82, 0x01),
+            "consulta 83" to intArrayOf(0x83),
+            "comando 01" to intArrayOf(0x01),
+        )
+        for ((name, b) in bodies) {
+            val head = intArrayOf(0xAA, 0x55, 0x0F, b.size + 1) + b
+            list.add("$name (crc07)" to bytes(head + crc8(head, 0x07, false)))
+            list.add("$name (crcMaxim)" to bytes(head + crc8(head, 0x31, true)))
+        }
+        // texto plano, por si el módulo espera comandos AT
+        list.add("texto START" to "START\r\n".toByteArray())
+        return list
+    }
+
+    private fun bytes(a: IntArray) = ByteArray(a.size) { a[it].toByte() }
+
+    private fun crc8(data: IntArray, poly: Int, reflected: Boolean): Int {
+        var crc = 0
+        if (!reflected) {
+            for (d in data) {
+                crc = crc xor d
+                repeat(8) { crc = if (crc and 0x80 != 0) ((crc shl 1) xor poly) and 0xFF else (crc shl 1) and 0xFF }
+            }
+        } else {
+            for (d in data) {
+                crc = crc xor d
+                repeat(8) { crc = if (crc and 0x01 != 0) (crc ushr 1) xor 0x8C else crc ushr 1 }
+            }
+        }
+        return crc and 0xFF
     }
 
     private fun logRead(ch: BluetoothGattCharacteristic, v: ByteArray, status: Int) {
