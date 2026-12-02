@@ -114,7 +114,16 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
         pendingReads.clear()
     }
 
-    private val gattCb = object : BluetoothGattCallback() {
+    /** Espera (autoConnect) a que el tensiómetro vuelva a aparecer tras una medición. */
+    private fun reconnectBp(dev: BluetoothDevice) {
+        if (userDisconnected || gatt != null) return
+        log("Esperando al tensiómetro para reconectar…")
+        gatt = if (Build.VERSION.SDK_INT >= 23)
+            dev.connectGatt(ctx, true, gattCb, BluetoothDevice.TRANSPORT_LE)
+        else dev.connectGatt(ctx, true, gattCb)
+    }
+
+    private val gattCb: BluetoothGattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             log("Estado conexión: newState=$newState status=$status")
             if (newState == BluetoothProfile.STATE_CONNECTED) {
@@ -133,14 +142,7 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
                     // Los tensiómetros se desconectan tras enviar la medición.
                     // Quedamos esperando a que vuelva a aparecer (próxima medición).
                     main.post { listener.onStatus("Tensiómetro en espera · mide y se conectará solo", false) }
-                    main.postDelayed({
-                        if (!userDisconnected && gatt == null) {
-                            log("Esperando al tensiómetro para reconectar…")
-                            gatt = if (Build.VERSION.SDK_INT >= 23)
-                                dev.connectGatt(ctx, true, gattCb, BluetoothDevice.TRANSPORT_LE)
-                            else dev.connectGatt(ctx, true, gattCb)
-                        }
-                    }, 1_000)
+                    main.postDelayed({ reconnectBp(dev) }, 1_000)
                 } else {
                     main.post { listener.onStatus("Desconectado (estado $status)", false) }
                 }
