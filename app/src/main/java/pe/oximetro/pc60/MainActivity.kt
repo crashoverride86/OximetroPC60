@@ -2,11 +2,15 @@ package pe.oximetro.pc60
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -17,96 +21,91 @@ import android.widget.*
 import java.text.SimpleDateFormat
 import java.util.*
 
-class MainActivity : Activity(), BleOximeter.Listener {
+/**
+ * Monitor de funciones vitales: se conecta solo y a la vez al oxímetro (SpO2, FC, onda)
+ * y al tensiómetro (PA). Ambos se reconectan automáticamente.
+ */
+class MainActivity : Activity() {
 
-    private lateinit var ble: BleOximeter
+    private lateinit var oxi: BleOximeter
+    private lateinit var bp: BleOximeter
+    private lateinit var scanner: BleScanner
     private lateinit var parser: Pc60Parser
+    private val ui = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("asismed", MODE_PRIVATE) }
 
-    private lateinit var txtStatus: TextView
+    // Vistas
+    private lateinit var txtClock: TextView
+    private lateinit var txtOxiStatus: TextView
+    private lateinit var txtBpStatus: TextView
     private lateinit var txtSpo2: TextView
     private lateinit var txtPr: TextView
     private lateinit var txtPi: TextView
-    private lateinit var txtMin: TextView
-    private lateinit var txtMax: TextView
-    private lateinit var txtAvgPr: TextView
-    private lateinit var txtTime: TextView
-    private lateinit var txtRaw: TextView
-    private lateinit var panelDiag: View
-    private lateinit var cardDevices: View
-    private lateinit var listDevices: LinearLayout
+    private lateinit var txtHeart: TextView
     private lateinit var wave: WaveView
     private lateinit var trend: TrendView
-    private lateinit var btnDisconnect: Button
-    private lateinit var panelBp: View
-    private lateinit var panelOxi: View
-    private lateinit var panelTrend: View
-    private lateinit var panelSummary: View
-    private lateinit var txtSys: TextView
-    private lateinit var txtDia: TextView
+    private lateinit var txtSummary: TextView
+    private lateinit var txtBpValue: TextView
+    private lateinit var txtMap: TextView
     private lateinit var txtBpPulse: TextView
     private lateinit var txtBpCategory: TextView
     private lateinit var txtBpTime: TextView
     private lateinit var txtCuff: TextView
+    private lateinit var btnMeasureBp: Button
     private lateinit var listBp: LinearLayout
+    private lateinit var panelDiag: View
+    private lateinit var txtRaw: TextView
 
-    // Historial de presión arterial (se guarda en el teléfono)
-    private val bpHistory = ArrayList<BpReading>()
-
-    private val devices = ArrayList<Pair<BluetoothDevice, String>>()
-    private val ui = Handler(Looper.getMainLooper())
-
-    // Registro de mediciones (1 por segundo como máximo)
+    // Datos
     private data class Reading(val time: Long, val spo2: Int, val pr: Int, val pi: Float?)
     private val readings = ArrayList<Reading>()
     private var lastSaved = 0L
-    private var lastParamsAt = 0L
+    private val bpHistory = ArrayList<BpReading>()
+    private var bpAwaiting = false
+    private var monitoring = false
+
+    // Diagnóstico
     private val rawLines = LinkedList<String>()
-    private var totalBytes = 0L
+    private var oxiBytes = 0L
     private var rawCount = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         if (Build.VERSION.SDK_INT >= 21) window.statusBarColor = Color.parseColor("#0A5C8A")
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        txtStatus = findViewById(R.id.txtStatus)
+        txtClock = findViewById(R.id.txtClock)
+        txtOxiStatus = findViewById(R.id.txtOxiStatus)
+        txtBpStatus = findViewById(R.id.txtBpStatus)
         txtSpo2 = findViewById(R.id.txtSpo2)
         txtPr = findViewById(R.id.txtPr)
         txtPi = findViewById(R.id.txtPi)
-        txtMin = findViewById(R.id.txtMin)
-        txtMax = findViewById(R.id.txtMax)
-        txtAvgPr = findViewById(R.id.txtAvgPr)
-        txtTime = findViewById(R.id.txtTime)
-        txtRaw = findViewById(R.id.txtRaw)
-        panelDiag = findViewById(R.id.panelDiag)
-        cardDevices = findViewById(R.id.cardDevices)
-        listDevices = findViewById(R.id.listDevices)
+        txtHeart = findViewById(R.id.txtHeart)
         wave = findViewById(R.id.wave)
         trend = findViewById(R.id.trend)
-        btnDisconnect = findViewById(R.id.btnDisconnect)
-        panelBp = findViewById(R.id.panelBp)
-        panelOxi = findViewById(R.id.panelOxi)
-        panelTrend = findViewById(R.id.panelTrend)
-        panelSummary = findViewById(R.id.panelSummary)
-        txtSys = findViewById(R.id.txtSys)
-        txtDia = findViewById(R.id.txtDia)
+        txtSummary = findViewById(R.id.txtSummary)
+        txtBpValue = findViewById(R.id.txtBpValue)
+        txtMap = findViewById(R.id.txtMap)
         txtBpPulse = findViewById(R.id.txtBpPulse)
         txtBpCategory = findViewById(R.id.txtBpCategory)
         txtBpTime = findViewById(R.id.txtBpTime)
         txtCuff = findViewById(R.id.txtCuff)
+        btnMeasureBp = findViewById(R.id.btnMeasureBp)
         listBp = findViewById(R.id.listBp)
-        loadBpHistory()
-        if (bpHistory.isNotEmpty()) { panelBp.visibility = View.VISIBLE; showBp(bpHistory.last()) }
-        renderBpHistory()
+        panelDiag = findViewById(R.id.panelDiag)
+        txtRaw = findViewById(R.id.txtRaw)
 
-        ble = BleOximeter(applicationContext, this)
         parser = Pc60Parser(
-            onParams = { spo2, pr, pi -> showParams(spo2, pr, pi) },
+            onParams = { spo2, pr, pi -> showOxi(spo2, pr, pi) },
             onWave = { wave.add(it) }
         )
+        oxi = BleOximeter(applicationContext, oxiListener)
+        bp = BleOximeter(applicationContext, bpListener)
+        scanner = BleScanner(applicationContext) { d, name, _ -> onDeviceFound(d, name) }
 
-        findViewById<Button>(R.id.btnScan).setOnClickListener { startScanFlow() }
-        btnDisconnect.setOnClickListener { ble.disconnectByUser(); onStatus("Desconectado", false) }
+        btnMeasureBp.setOnClickListener { startBpMeasurement() }
+        findViewById<Button>(R.id.btnDevices).setOnClickListener { showDevicesDialog() }
         findViewById<Button>(R.id.btnShare).setOnClickListener { shareCsv() }
         findViewById<Button>(R.id.btnReset).setOnClickListener { resetSession() }
         findViewById<Button>(R.id.btnRaw).setOnClickListener {
@@ -114,40 +113,48 @@ class MainActivity : Activity(), BleOximeter.Listener {
             refreshRaw()
         }
         findViewById<Button>(R.id.btnShareLog).setOnClickListener { shareLog() }
+
+        loadBpHistory()
+        bpHistory.lastOrNull()?.let { showBp(it) }
+        renderBpHistory()
+        updateChips()
+        ui.post(clock)
+        ensureReadyAndStart()
     }
 
-    // ---------------- Permisos ----------------
+    // ================= Permisos y arranque =================
 
     private fun requiredPermissions(): Array<String> =
         if (Build.VERSION.SDK_INT >= 31)
             arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-        else
-            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
 
-    private fun hasPermissions(): Boolean = requiredPermissions().all {
+    private fun hasPermissions() = requiredPermissions().all {
         checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun startScanFlow() {
-        if (!hasPermissions()) {
-            requestPermissions(requiredPermissions(), REQ_PERMS); return
-        }
-        if (!ble.isBluetoothOn) {
+    private fun btOn(): Boolean =
+        (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter?.isEnabled == true
+
+    private fun ensureReadyAndStart() {
+        if (!hasPermissions()) { requestPermissions(requiredPermissions(), REQ_PERMS); return }
+        if (!btOn()) {
             @Suppress("DEPRECATION")
             startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_BT)
             return
         }
-        devices.clear()
-        renderDevices()
-        cardDevices.visibility = View.VISIBLE
-        ble.startScan()
+        if (!monitoring) {
+            monitoring = true
+            ui.post(watchdog)
+            addLine("Monitor iniciado. Buscando oxímetro y tensiómetro…")
+        }
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
         if (code == REQ_PERMS) {
-            if (hasPermissions()) startScanFlow()
-            else onStatus("Sin permisos de Bluetooth no se puede buscar el equipo", false)
+            if (hasPermissions()) ensureReadyAndStart()
+            else toast("Sin permisos de Bluetooth el monitor no puede conectarse")
         }
     }
 
@@ -155,135 +162,234 @@ class MainActivity : Activity(), BleOximeter.Listener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_BT && ble.isBluetoothOn) startScanFlow()
+        if (requestCode == REQ_BT) ensureReadyAndStart()
     }
 
-    // ---------------- Lista de equipos ----------------
-
-    override fun onDeviceFound(device: BluetoothDevice, name: String, rssi: Int) {
-        val idx = devices.indexOfFirst { it.first.address == device.address }
-        val likely = LIKELY_NAMES.any { name.uppercase().contains(it) }
-        val label = (if (likely) "★  " else "") + name
-        when {
-            idx >= 0 -> devices[idx] = device to label
-            likely -> devices.add(0, device to label)
-            else -> devices.add(device to label)
-        }
-        renderDevices()
-    }
-
-    private fun renderDevices() {
-        listDevices.removeAllViews()
-        if (devices.isEmpty()) {
-            listDevices.addView(TextView(this).apply {
-                text = "Buscando… pon el dedo en el oxímetro para encenderlo"
-                setTextColor(Color.parseColor("#607D8B"))
-                setPadding(dp(4), dp(8), dp(4), dp(8))
-            })
-            return
-        }
-        for ((device, label) in devices) {
-            val row = TextView(this).apply {
-                text = "$label\n${device.address}"
-                textSize = 15f
-                setTextColor(Color.parseColor("#1C2B36"))
-                setBackgroundResource(R.drawable.bg_fila)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                setOnClickListener {
-                    if (hasPermissions()) {
-                        rawLines.clear(); totalBytes = 0; rawCount = 0
-                        ble.connect(device)
-                    }
-                }
+    /** Cada 3 s: mantiene la búsqueda encendida mientras falte algún equipo. */
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (!monitoring) return
+            if (btOn() && hasPermissions()) {
+                val missing = oxi.state == BleOximeter.IDLE || bp.state == BleOximeter.IDLE
+                if (missing) scanner.start() else scanner.stop()
+                scanner.refreshIfOld()
             }
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-            listDevices.addView(row, lp)
+            updateChips()
+            ui.postDelayed(this, 3_000)
         }
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    // ---------------- Callbacks BLE ----------------
-
-    override fun onStatus(text: String, connected: Boolean) {
-        txtStatus.text = "● $text"
-        txtStatus.setTextColor(if (connected) Color.parseColor("#A7FFEB") else Color.WHITE)
-        btnDisconnect.isEnabled = connected
-        if (connected) {
-            cardDevices.visibility = View.GONE
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            showParams(null, null, null)
-            wave.clear()
+    private val clock = object : Runnable {
+        override fun run() {
+            txtClock.text = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+            ui.postDelayed(this, 15_000)
         }
     }
 
-    override fun onBytes(data: ByteArray) {
-        if (totalBytes == 0L) { onStatus("Conectado · recibiendo datos", true); setBpMode(false) }
-        totalBytes += data.size
-        if (rawCount < 40) { // solo los primeros paquetes, para no llenar la pantalla
-            rawCount++
-            addLine("DATOS: " + data.joinToString(" ") { "%02X".format(it) })
+    // ================= Asignación automática de equipos =================
+
+    private enum class Kind { OXI, BP, OTHER }
+
+    private fun kindOf(name: String): Kind {
+        val n = name.uppercase()
+        return when {
+            BP_NAMES.any { n.contains(it) } -> Kind.BP
+            OXI_NAMES.any { n.contains(it) } -> Kind.OXI
+            else -> Kind.OTHER
         }
-        parser.feed(data)
     }
 
-    override fun onLog(text: String) = addLine(text)
+    private fun onDeviceFound(d: BluetoothDevice, name: String) {
+        val oxiMac = prefs.getString("oxi_mac", null)
+        val bpMac = prefs.getString("bp_mac", null)
+        val kind = kindOf(name)
+        val isOxi = d.address == oxiMac || (oxiMac == null && kind == Kind.OXI)
+        val isBp = d.address == bpMac || (bpMac == null && kind == Kind.BP)
 
-    private fun addLine(t: String) {
-        rawLines.addLast(t)
-        while (rawLines.size > 200) rawLines.removeFirst()
-        refreshRaw()
+        if (isOxi && oxi.state == BleOximeter.IDLE && d.address != bp.address) {
+            prefs.edit().putString("oxi_mac", d.address).putString("oxi_name", name).apply()
+            oxiBytes = 0; rawCount = 0
+            oxi.connect(d)
+        } else if (isBp && bp.state == BleOximeter.IDLE && d.address != oxi.address) {
+            prefs.edit().putString("bp_mac", d.address).putString("bp_name", name).apply()
+            bp.connect(d)
+        }
+        updateChips()
     }
 
-    private fun refreshRaw() {
-        if (panelDiag.visibility != View.VISIBLE) return
-        txtRaw.text = "Bytes recibidos: $totalBytes\n" + rawLines.takeLast(80).joinToString("\n")
+    private fun updateChips() {
+        val oxiName = prefs.getString("oxi_name", null) ?: "Oxímetro"
+        val bpName = prefs.getString("bp_name", null)?.removePrefix("Yuwell ") ?: "Tensiómetro"
+        txtOxiStatus.text = when (oxi.state) {
+            BleOximeter.CONNECTED -> "● $oxiName"
+            BleOximeter.CONNECTING -> "◌ $oxiName conectando…"
+            else -> "○ Oxímetro: pon el dedo"
+        }
+        txtOxiStatus.setTextColor(if (oxi.state == BleOximeter.CONNECTED) Color.parseColor("#A7FFEB") else Color.WHITE)
+        txtBpStatus.text = when (bp.state) {
+            BleOximeter.CONNECTED -> "● $bpName"
+            BleOximeter.CONNECTING -> "◌ $bpName conectando…"
+            else -> if (prefs.getString("bp_mac", null) != null) "○ $bpName en espera" else "○ Tensiómetro: buscando"
+        }
+        txtBpStatus.setTextColor(if (bp.state == BleOximeter.CONNECTED) Color.parseColor("#A7FFEB") else Color.WHITE)
     }
 
-    // ---------------- Tensiómetro ----------------
-
-    /** En modo tensiómetro se ocultan los paneles del oxímetro. */
-    private fun setBpMode(bp: Boolean) {
-        val oxi = if (bp) View.GONE else View.VISIBLE
-        panelOxi.visibility = oxi
-        panelTrend.visibility = oxi
-        panelSummary.visibility = oxi
-        if (bp) panelBp.visibility = View.VISIBLE
+    private fun showDevicesDialog() {
+        val msg = "Oxímetro: ${prefs.getString("oxi_name", "—")} (${prefs.getString("oxi_mac", "sin vincular")})\n" +
+                "Tensiómetro: ${prefs.getString("bp_name", "—")} (${prefs.getString("bp_mac", "sin vincular")})\n\n" +
+                "La app se conecta sola a estos equipos. Si cambias de equipo, toca \"Olvidar equipos\" " +
+                "y enciende los nuevos para que se vinculen automáticamente."
+        AlertDialog.Builder(this)
+            .setTitle("Equipos vinculados")
+            .setMessage(msg)
+            .setPositiveButton("Cerrar", null)
+            .setNegativeButton("Olvidar equipos") { _, _ ->
+                prefs.edit().remove("oxi_mac").remove("oxi_name").remove("bp_mac").remove("bp_name").apply()
+                oxi.disconnectByUser(); bp.disconnectByUser()
+                clearOxi(); updateChips()
+                toast("Equipos olvidados. Enciende los equipos para vincularlos de nuevo.")
+            }
+            .show()
     }
 
-    override fun onBpDevice() {
-        setBpMode(true)
-        onStatus("Tensiómetro conectado · presiona START", true)
+    // ================= Oxímetro =================
+
+    private val oxiListener = object : BleOximeter.Listener {
+        override fun onDeviceFound(device: BluetoothDevice, name: String, rssi: Int) {}
+        override fun onStatus(text: String, connected: Boolean) {
+            if (!connected && oxi.state == BleOximeter.IDLE) clearOxi()
+            updateChips()
+        }
+        override fun onBytes(data: ByteArray) {
+            oxiBytes += data.size
+            if (rawCount < 20) {
+                rawCount++
+                addLine("[SpO2] DATOS: " + data.joinToString(" ") { "%02X".format(it) })
+            }
+            parser.feed(data)
+        }
+        override fun onLog(text: String) = addLine("[SpO2] $text")
     }
 
-    override fun onCuffPressure(mmHg: Int) {
-        setBpMode(true)
+    private fun showOxi(spo2: Int?, pr: Int?, pi: Float?) {
+        txtSpo2.text = spo2?.toString() ?: "--"
+        txtPr.text = pr?.toString() ?: "--"
+        txtPi.text = "PI " + (pi?.let { String.format(Locale.US, "%.1f", it) } ?: "--")
+        txtSpo2.setTextColor(
+            when {
+                spo2 == null -> Color.parseColor("#4FC3F7")
+                spo2 < 90 -> Color.parseColor("#FF5252")
+                spo2 < 94 -> Color.parseColor("#FFD740")
+                else -> Color.parseColor("#4FC3F7")
+            }
+        )
+        if (pr != null) {
+            // latido visual
+            txtHeart.setTextColor(Color.parseColor("#00E676"))
+            ui.postDelayed({ txtHeart.setTextColor(Color.parseColor("#3300E676")) }, 200)
+        }
+        if (spo2 != null && pr != null) {
+            val now = System.currentTimeMillis()
+            if (now - lastSaved >= 1000) {
+                lastSaved = now
+                readings.add(Reading(now, spo2, pr, pi))
+                trend.add(spo2, pr)
+                updateSummary()
+            }
+        }
+    }
+
+    private fun clearOxi() {
+        txtSpo2.text = "--"; txtPr.text = "--"; txtPi.text = "PI --"
+        txtSpo2.setTextColor(Color.parseColor("#4FC3F7"))
+        wave.clear()
+    }
+
+    private fun updateSummary() {
+        if (readings.isEmpty()) {
+            txtSummary.text = "SpO2 mín -- · máx --   ·   FC prom --   ·   00:00"; return
+        }
+        val secs = (readings.last().time - readings.first().time) / 1000
+        txtSummary.text = String.format(
+            Locale.US, "SpO2 mín %d · máx %d   ·   FC prom %d   ·   %02d:%02d",
+            readings.minOf { it.spo2 }, readings.maxOf { it.spo2 },
+            readings.map { it.pr }.average().toInt(), secs / 60, secs % 60
+        )
+    }
+
+    // ================= Tensiómetro =================
+
+    private val bpListener = object : BleOximeter.Listener {
+        override fun onDeviceFound(device: BluetoothDevice, name: String, rssi: Int) {}
+        override fun onStatus(text: String, connected: Boolean) {
+            if (!connected) txtCuff.visibility = View.GONE
+            updateChips()
+        }
+        override fun onBytes(data: ByteArray) {
+            addLine("[PA] DATOS: " + data.joinToString(" ") { "%02X".format(it) })
+        }
+        override fun onLog(text: String) = addLine("[PA] $text")
+        override fun onCuffPressure(mmHg: Int) {
+            txtCuff.visibility = View.VISIBLE
+            txtCuff.text = "Midiendo… brazalete $mmHg mmHg"
+        }
+        override fun onBloodPressure(r: BpReading) = handleBp(r)
+    }
+
+    /**
+     * El protocolo estándar no permite inflar el brazalete desde el celular,
+     * así que el botón deja el monitor listo y pide presionar START en el equipo.
+     */
+    private fun startBpMeasurement() {
+        ensureReadyAndStart()
+        bpAwaiting = true
+        btnMeasureBp.isEnabled = false
+        btnMeasureBp.text = "Esperando medición…"
         txtCuff.visibility = View.VISIBLE
-        txtCuff.text = "Midiendo… brazalete $mmHg mmHg"
+        txtCuff.text = "Presiona START en el tensiómetro.\nEl resultado aparecerá aquí al terminar."
+        scanner.start()
+        ui.removeCallbacks(bpTimeout)
+        ui.postDelayed(bpTimeout, 3 * 60_000)
     }
 
-    override fun onBloodPressure(r: BpReading) {
-        setBpMode(true)
-        txtCuff.visibility = View.GONE
-        // Evitar duplicados (el equipo puede reenviar mediciones guardadas)
-        if (bpHistory.none { it.time == r.time && it.sys == r.sys && it.dia == r.dia }) {
+    private val bpTimeout = Runnable {
+        if (bpAwaiting) {
+            endBpAwaiting()
+            txtCuff.visibility = View.VISIBLE
+            txtCuff.text = "No llegó la medición. Revisa que el Bluetooth del tensiómetro esté activo."
+        }
+    }
+
+    private fun endBpAwaiting() {
+        bpAwaiting = false
+        btnMeasureBp.isEnabled = true
+        btnMeasureBp.text = "MEDIR PA"
+        ui.removeCallbacks(bpTimeout)
+    }
+
+    private fun handleBp(r: BpReading) {
+        val isNew = bpHistory.none { it.time == r.time && it.sys == r.sys && it.dia == r.dia }
+        if (isNew) {
             bpHistory.add(r)
             bpHistory.sortBy { it.time }
             while (bpHistory.size > 200) bpHistory.removeAt(0)
             saveBpHistory()
         }
-        showBp(bpHistory.last())
+        val latest = bpHistory.last()
+        showBp(latest)
         renderBpHistory()
+        // Una medición nueva (de los últimos 10 min) completa la espera y suena un aviso
+        if (isNew && System.currentTimeMillis() - r.time < 10 * 60_000) {
+            if (bpAwaiting) endBpAwaiting()
+            txtCuff.visibility = View.GONE
+            beep()
+        }
     }
 
     private fun showBp(r: BpReading) {
-        txtSys.text = r.sys.toString()
-        txtDia.text = r.dia.toString()
-        txtBpPulse.text = r.pulse?.toString() ?: "--"
+        txtBpValue.text = "${r.sys}/${r.dia}"
+        txtMap.text = "PAM ${r.map ?: Math.round((r.sys + 2f * r.dia) / 3f)}"
+        txtBpPulse.text = "♥ ${r.pulse ?: "--"}"
         txtBpTime.text = SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date(r.time))
         val (cat, color) = BloodPressure.category(r.sys, r.dia)
         val notes = buildList {
@@ -297,7 +403,6 @@ class MainActivity : Activity(), BleOximeter.Listener {
 
     private fun renderBpHistory() {
         listBp.removeAllViews()
-        val fmt = SimpleDateFormat("dd/MM/yy HH:mm", Locale.US)
         if (bpHistory.isEmpty()) {
             listBp.addView(TextView(this).apply {
                 text = "Aún no hay mediciones"
@@ -306,13 +411,14 @@ class MainActivity : Activity(), BleOximeter.Listener {
             })
             return
         }
-        for (r in bpHistory.takeLast(10).reversed()) {
+        val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.US)
+        for (r in bpHistory.takeLast(5).reversed()) {
             val (cat, color) = BloodPressure.category(r.sys, r.dia)
             listBp.addView(TextView(this).apply {
-                text = "${fmt.format(Date(r.time))}    ${r.sys}/${r.dia} mmHg    ♥ ${r.pulse ?: "--"}    $cat"
+                text = "${fmt.format(Date(r.time))}   ${r.sys}/${r.dia}   ♥ ${r.pulse ?: "--"}   $cat"
                 textSize = 13f
                 setTextColor(Color.parseColor(color))
-                setPadding(0, dp(6), 0, dp(2))
+                setPadding(0, dp(5), 0, dp(1))
             })
         }
     }
@@ -323,11 +429,11 @@ class MainActivity : Activity(), BleOximeter.Listener {
                 if (it.irregular) 1 else 0, if (it.movement) 1 else 0, if (it.cuffLoose) 1 else 0
             ).joinToString(",")
         }
-        getSharedPreferences("asismed", MODE_PRIVATE).edit().putString("bp", txt).apply()
+        prefs.edit().putString("bp", txt).apply()
     }
 
     private fun loadBpHistory() {
-        val txt = getSharedPreferences("asismed", MODE_PRIVATE).getString("bp", "") ?: ""
+        val txt = prefs.getString("bp", "") ?: ""
         for (line in txt.split("\n")) {
             val f = line.split(",")
             if (f.size < 8) continue
@@ -341,65 +447,32 @@ class MainActivity : Activity(), BleOximeter.Listener {
         }
     }
 
-    // ---------------- Mostrar y guardar ----------------
-
-    private fun showParams(spo2: Int?, pr: Int?, pi: Float?) {
-        txtSpo2.text = spo2?.toString() ?: "--"
-        txtPr.text = pr?.toString() ?: "--"
-        txtPi.text = pi?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
-        txtSpo2.setTextColor(
-            when {
-                spo2 == null -> Color.WHITE
-                spo2 < 90 -> Color.parseColor("#FF5252")
-                spo2 < 94 -> Color.parseColor("#FFD740")
-                else -> Color.WHITE
-            }
-        )
-
-        if (spo2 != null && pr != null) {
-            val now = System.currentTimeMillis()
-            lastParamsAt = now
-            if (now - lastSaved >= 1000) {
-                lastSaved = now
-                readings.add(Reading(now, spo2, pr, pi))
-                trend.add(spo2, pr)
-                updateSummary()
-            }
-        }
+    private fun beep() {
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
+            tg.startTone(ToneGenerator.TONE_PROP_ACK, 300)
+            ui.postDelayed({ tg.release() }, 600)
+        } catch (_: Exception) {}
     }
 
-    private fun updateSummary() {
-        if (readings.isEmpty()) {
-            txtMin.text = "--"; txtMax.text = "--"; txtAvgPr.text = "--"; txtTime.text = "00:00"
-            return
-        }
-        txtMin.text = readings.minOf { it.spo2 }.toString()
-        txtMax.text = readings.maxOf { it.spo2 }.toString()
-        txtAvgPr.text = readings.map { it.pr }.average().toInt().toString()
-        val secs = (readings.last().time - readings.first().time) / 1000
-        txtTime.text = String.format(Locale.US, "%02d:%02d", secs / 60, secs % 60)
-    }
+    // ================= Sesión, CSV y diagnóstico =================
 
     private fun resetSession() {
-        readings.clear()
-        lastSaved = 0
-        trend.clear()
-        updateSummary()
-        Toast.makeText(this, "Nueva medición iniciada", Toast.LENGTH_SHORT).show()
+        readings.clear(); lastSaved = 0
+        trend.clear(); updateSummary()
+        toast("Nueva sesión de oximetría iniciada")
     }
 
     private fun shareCsv() {
-        if (readings.isEmpty() && bpHistory.isEmpty()) {
-            Toast.makeText(this, "Aún no hay mediciones", Toast.LENGTH_SHORT).show(); return
-        }
+        if (readings.isEmpty() && bpHistory.isEmpty()) { toast("Aún no hay mediciones"); return }
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         val csv = buildString {
             if (readings.isNotEmpty()) {
                 append("ASISMED E.I.R.L. - Registro de oximetria\n")
-                append("fecha_hora,spo2,pulso,pi\n")
+                append("fecha_hora,spo2,fc,pi\n")
                 for (r in readings) {
-                    append(fmt.format(Date(r.time))).append(',')
-                        .append(r.spo2).append(',').append(r.pr).append(',')
+                    append(fmt.format(Date(r.time))).append(',').append(r.spo2).append(',')
+                        .append(r.pr).append(',')
                         .append(r.pi?.let { String.format(Locale.US, "%.1f", it) } ?: "").append('\n')
                 }
                 append('\n')
@@ -420,35 +493,49 @@ class MainActivity : Activity(), BleOximeter.Listener {
                 }
             }
         }
-        val send = Intent(Intent.ACTION_SEND).apply {
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "ASISMED - Mediciones")
+            putExtra(Intent.EXTRA_SUBJECT, "ASISMED - Funciones vitales")
             putExtra(Intent.EXTRA_TEXT, csv)
-        }
-        startActivity(Intent.createChooser(send, "Compartir mediciones"))
+        }, "Compartir mediciones"))
+    }
+
+    private fun addLine(t: String) {
+        rawLines.addLast(SimpleDateFormat("HH:mm:ss", Locale.US).format(Date()) + " " + t)
+        while (rawLines.size > 300) rawLines.removeFirst()
+        refreshRaw()
+    }
+
+    private fun refreshRaw() {
+        if (panelDiag.visibility != View.VISIBLE) return
+        txtRaw.text = "Bytes oxímetro: $oxiBytes\n" + rawLines.takeLast(100).joinToString("\n")
     }
 
     private fun shareLog() {
-        val text = "Diagnóstico Oxímetro PC-60NW (Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL})\n" +
-                "Bytes recibidos: $totalBytes\n" + rawLines.joinToString("\n")
-        val send = Intent(Intent.ACTION_SEND).apply {
+        val text = "Diagnóstico ASISMED (Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL})\n" +
+                "Bytes oxímetro: $oxiBytes\n" + rawLines.joinToString("\n")
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
-        }
-        startActivity(Intent.createChooser(send, "Compartir diagnóstico"))
+        }, "Compartir diagnóstico"))
     }
 
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
     override fun onDestroy() {
+        monitoring = false
         ui.removeCallbacksAndMessages(null)
-        ble.stopScan()
-        ble.disconnect()
+        scanner.stop()
+        oxi.disconnectByUser()
+        bp.disconnectByUser()
         super.onDestroy()
     }
 
     companion object {
         private const val REQ_PERMS = 1
         private const val REQ_BT = 2
-        private val LIKELY_NAMES = listOf("PC-60", "PC60", "POD", "OXI", "SPO2", "HEAL", "CREATIVE",
-            "YUWELL", "YE6", "YE8", "BPM", "BP-", "BLOOD", "PRESS")
+        private val OXI_NAMES = listOf("PC-60", "PC60", "POD", "OXI", "SPO2", "HEAL", "CREATIVE")
+        private val BP_NAMES = listOf("BP-", "BPM", "YUWELL", "YE6", "YE8", "BLOOD", "PRESS")
     }
 }

@@ -11,8 +11,8 @@ android {
         applicationId = "pe.oximetro.pc60"
         minSdk = 23
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
     }
 
     // Firma fija: así cada versión nueva se instala encima de la anterior

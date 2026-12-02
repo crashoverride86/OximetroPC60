@@ -44,6 +44,11 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
     private var isBp = false
     private var lastDevice: BluetoothDevice? = null
     private var userDisconnected = false
+
+    /** Estado de la conexión: IDLE, CONNECTING o CONNECTED. */
+    @Volatile var state = IDLE
+        private set
+    val address: String? get() = lastDevice?.address
     @Volatile private var lastDataAt = 0L
 
     val isBluetoothOn: Boolean get() = adapter?.isEnabled == true
@@ -91,11 +96,21 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
         lastDevice = device
         isBp = false
         bytesReceived = 0
+        state = CONNECTING
         log("Conectando a ${device.name} ${device.address}")
         listener.onStatus("Conectando a ${device.name ?: device.address}…", false)
-        gatt = if (Build.VERSION.SDK_INT >= 23)
+        val g = if (Build.VERSION.SDK_INT >= 23)
             device.connectGatt(ctx, false, gattCb, BluetoothDevice.TRANSPORT_LE)
         else device.connectGatt(ctx, false, gattCb)
+        gatt = g
+        // Si en 20 s no conecta, se libera para volver a intentar
+        main.postDelayed({
+            if (gatt == g && state == CONNECTING) {
+                log("Tiempo de conexión agotado")
+                disconnect()
+                listener.onStatus("No respondió", false)
+            }
+        }, 20_000)
     }
 
     /** Desconexión pedida por el usuario: no reconectar solo. */
@@ -110,23 +125,16 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
             try { it.close() } catch (_: Exception) {}
         }
         gatt = null
+        state = IDLE
         pendingDescriptors.clear()
         pendingReads.clear()
-    }
-
-    /** Espera (autoConnect) a que el tensiómetro vuelva a aparecer tras una medición. */
-    private fun reconnectBp(dev: BluetoothDevice) {
-        if (userDisconnected || gatt != null) return
-        log("Esperando al tensiómetro para reconectar…")
-        gatt = if (Build.VERSION.SDK_INT >= 23)
-            dev.connectGatt(ctx, true, gattCb, BluetoothDevice.TRANSPORT_LE)
-        else dev.connectGatt(ctx, true, gattCb)
     }
 
     private val gattCb: BluetoothGattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             log("Estado conexión: newState=$newState status=$status")
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                if (gatt == g) state = CONNECTED
                 main.post { listener.onStatus("Conectado. Leyendo servicios…", true) }
                 main.postDelayed({
                     if (Build.VERSION.SDK_INT >= 21)
@@ -136,16 +144,10 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
                 }, 800)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 g.close()
-                if (gatt == g) gatt = null
-                val dev = lastDevice
-                if (isBp && !userDisconnected && dev != null) {
-                    // Los tensiómetros se desconectan tras enviar la medición.
-                    // Quedamos esperando a que vuelva a aparecer (próxima medición).
-                    main.post { listener.onStatus("Tensiómetro en espera · mide y se conectará solo", false) }
-                    main.postDelayed({ reconnectBp(dev) }, 1_000)
-                } else {
-                    main.post { listener.onStatus("Desconectado (estado $status)", false) }
-                }
+                if (gatt == g || gatt == null) { gatt = null; state = IDLE }
+                // La reconexión la hace el buscador de MainActivity
+                // (los tensiómetros se desconectan solos tras enviar cada medición).
+                main.post { listener.onStatus("Desconectado (estado $status)", false) }
             }
         }
 
@@ -471,6 +473,9 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
     }.joinToString(",")
 
     companion object {
+        const val IDLE = 0
+        const val CONNECTING = 1
+        const val CONNECTED = 2
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         // Prefijos de características de datos usadas por oxímetros chinos comunes
         private val KNOWN_DATA_CHARS = listOf(

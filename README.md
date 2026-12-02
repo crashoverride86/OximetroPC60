@@ -1,73 +1,43 @@
-# Oxímetro PC-60NW — App Android
+# ASISMED E.I.R.L. — Monitor de funciones vitales (Android)
 
-App para conectarse por Bluetooth (BLE) al oxímetro de dedo **Heal Force POD-1W / Creative PC-60NW**
-y ver en tiempo real:
+App Android que funciona como un **monitor de funciones vitales**. Se conecta sola y al mismo
+tiempo a un oxímetro y a un tensiómetro por Bluetooth, y muestra todo en una sola pantalla.
 
-- **SpO2 (%)**: en amarillo si es menor de 94 y en rojo si es menor de 90
-- **Pulso (lpm)**
-- **PI (índice de perfusión)**
-- **Onda de pulso**
-- Registro de una medición por segundo, con mínimo, máximo y promedio, que se puede **compartir como CSV**
-  por WhatsApp, correo, etc.
-- Botón **"Ver datos crudos"** para revisar los bytes que manda el equipo.
-
-Funciona desde Android 6 en adelante. No usa librerías externas.
-
----
-
-## Opción A: compilar con Android Studio (recomendado)
-
-1. Instala **Android Studio** desde https://developer.android.com/studio
-2. *File → Open* y elige la carpeta `OximetroPC60`.
-3. Espera a que termine la sincronización de Gradle. La primera vez descarga varias cosas.
-4. En el celular, activa *Opciones de desarrollador → Depuración USB* y conéctalo por cable.
-5. Presiona **Run ▶**. La app queda instalada.
-
-Para obtener un archivo APK y pasarlo a otros celulares, usa *Build → Build APK(s)*.
-El archivo queda en `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Opción B: compilar en GitHub sin instalar nada
-
-1. Crea un repositorio en GitHub y sube el contenido de esta carpeta, incluida `.github/`.
-2. Entra a la pestaña **Actions**. El flujo "Compilar APK" corre solo y tarda unos 3 a 5 minutos.
-3. Abre la ejecución terminada y descarga **OximetroPC60-apk** (es un .zip con el APK).
-4. Pasa el APK al celular e instálalo. Tendrás que aceptar *instalar apps de origen desconocido*.
-
----
-
-## Uso
-
-1. Abre la app y presiona **Buscar**. Acepta los permisos de Bluetooth.
-2. **Pon el dedo en el oxímetro** para encenderlo, porque solo se anuncia por Bluetooth cuando está encendido.
-3. En la lista aparece marcado con ★, normalmente como `PC-60NW...` o `POD...`. Tócalo.
-4. El ícono inalámbrico del oxímetro queda fijo en azul y los valores empiezan a aparecer.
-
-> No emparejes el oxímetro desde los ajustes de Bluetooth del celular. La conexión se hace solo desde la app.
-> Si la app ViHealth está abierta, ciérrala, porque el equipo acepta una sola conexión a la vez.
-
-## Cómo funciona (protocolo)
-
-La app se suscribe a **todas** las características BLE con notificación del equipo, así que funciona
-con los distintos módulos Bluetooth que usan estos oxímetros. Los datos llegan en paquetes:
-
-```
-AA 55 | token | largo | tipo | datos... | CRC
-tipo 0x01 → SpO2, Pulso (2 bytes), PI×10
-tipo 0x02 → 5 muestras de la onda (0–127)
-```
-
-Ejemplo: `AA 55 0F 08 01 61 4B 00 2E ...` → SpO2 97 %, pulso 75, PI 4.6
-
-El decodificador está en `Pc60Parser.kt`. Si tu lote manda otro formato y los números no aparecen,
-toca **"Ver datos crudos"** con el dedo puesto y comparte esas líneas para ajustar el decodificador.
-
-## Archivos
-
-| Archivo | Qué hace |
+| Equipo | Datos |
 |---|---|
-| `BleOximeter.kt` | Busca, conecta y activa las notificaciones BLE |
-| `Pc60Parser.kt` | Decodifica los paquetes del oxímetro |
-| `WaveView.kt` | Dibuja la onda de pulso |
-| `MainActivity.kt` | Pantalla, permisos, registro y CSV |
+| Oxímetro **Heal Force POD-1W / Creative PC-60NW-1** | SpO2, FC, PI, onda de pulso y curva de saturación |
+| Tensiómetro **Yuwell YE630CR** u otro con Bluetooth estándar de presión arterial (0x1810) | PA sistólica/diastólica, PAM, pulso y avisos |
 
-⚠️ Esta app es de uso personal o educativo y no es un dispositivo médico certificado.
+## Funciones
+- **Conexión automática y simultánea.** La primera vez vincula los equipos por su nombre y luego
+  se reconecta sola con cada uno. El oxímetro se conecta al poner el dedo y el tensiómetro al terminar cada medición.
+- **SpO2 y FC** en grande. La SpO2 cambia a amarillo bajo 94 % y a rojo bajo 90 %.
+- **Pletismografía** y **curva de saturación y FC** de hasta 10 minutos.
+- **Botón MEDIR PA:** deja el monitor esperando el resultado. Presiona START en el tensiómetro y,
+  al terminar, la PA se actualiza sola con un aviso sonoro.
+  *El protocolo estándar no permite inflar el brazalete desde el celular.*
+- Clasificación orientativa de la PA, avisos (pulso irregular, movimiento, brazalete flojo) e historial guardado.
+- **CSV** con oximetría y presión arterial para compartir por WhatsApp o correo.
+- **Diagnóstico** con todo el tráfico Bluetooth de ambos equipos.
+
+## Compilar
+Cada cambio en `main` compila el APK en GitHub Actions; se descarga desde **Artifacts**.
+El APK tiene una firma fija, así que las versiones nuevas se instalan encima.
+Para compilar localmente, abre la carpeta en Android Studio y presiona Run.
+
+## Protocolos
+- **PC-60NW-1** (módulo `KRK_SPP`, servicio `FFB0`): no transmite hasta recibir `AA 55 0F 03 84 01 57`
+  en `FFB2`. Los paquetes `AA 55 0F len tipo …` llevan CRC-8 Maxim. Tipo `01` = SpO2, FC (2 bytes) y PI×10.
+- **Tensiómetro:** Blood Pressure Service estándar. `2A35` es la medición (SFLOAT IEEE-11073 con fecha, pulso
+  y estado) y `2A36` la presión del brazalete.
+
+| Archivo | Función |
+|---|---|
+| `MainActivity.kt` | Pantalla del monitor, conexión simultánea, PA, CSV |
+| `BleScanner.kt` | Búsqueda continua para reconectar los equipos |
+| `BleOximeter.kt` | Conexión GATT de un equipo (una instancia por equipo) |
+| `Pc60Parser.kt` | Protocolo del oxímetro |
+| `BloodPressure.kt` | Protocolo estándar de presión arterial |
+| `WaveView.kt` / `TrendView.kt` | Onda de pulso y curva de saturación |
+
+⚠️ Uso referencial. No es un dispositivo médico certificado ni reemplaza la evaluación médica.

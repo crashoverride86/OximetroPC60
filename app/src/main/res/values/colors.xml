@@ -10,4 +10,7 @@
     <color name="spo2">#4FC3F7</color>
     <color name="pulso">#FFB74D</color>
     <color name="pi">#81C784</color>
+    <color name="monitor_fondo">#071017</color>
+    <color name="fc">#00E676</color>
+    <color name="pa">#FF8A80</color>
 </resources>

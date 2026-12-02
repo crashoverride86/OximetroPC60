@@ -1,74 +1,108 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Monitor de funciones vitales ASISMED: oxímetro + tensiómetro en una sola pantalla -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/fondo"
+    android:background="@color/monitor_fondo"
     android:orientation="vertical">
 
-    <!-- ===== Encabezado con logo ===== -->
+    <!-- ===== Encabezado ===== -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_header"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="14dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="14dp">
-
-        <ImageView
-            android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:contentDescription="Logo ASISMED"
-            android:src="@drawable/ic_logo_asismed" />
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="10dp">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:contentDescription="Logo ASISMED"
+                android:src="@drawable/ic_logo_asismed" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.05"
+                    android:text="ASISMED E.I.R.L."
+                    android:textColor="#FFFFFF"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Monitor de funciones vitales"
+                    android:textColor="#B3E5FC"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
             <TextView
+                android:id="@+id/txtClock"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:letterSpacing="0.05"
-                android:text="ASISMED E.I.R.L."
+                android:text="--:--"
                 android:textColor="#FFFFFF"
-                android:textSize="20sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/txtOxiStatus"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="Monitor de oximetría y presión arterial"
-                android:textColor="#B3E5FC"
-                android:textSize="13sp" />
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingStart="10dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="4dp"
+                android:text="○ Oxímetro"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/txtBpStatus"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chip"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingStart="10dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="4dp"
+                android:text="○ Tensiómetro"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
         </LinearLayout>
-    </LinearLayout>
-
-    <!-- Estado -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@drawable/bg_header"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="12dp">
-
-        <TextView
-            android:id="@+id/txtStatus"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_chip"
-            android:paddingStart="12dp"
-            android:paddingTop="5dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="5dp"
-            android:text="● Desconectado"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
     </LinearLayout>
 
     <ScrollView
@@ -81,277 +115,127 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="10dp">
 
-            <!-- Botones de conexión -->
+            <!-- ===== SpO2 y FC ===== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
 
-                <Button
-                    android:id="@+id/btnScan"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_btn_primario"
-                    android:stateListAnimator="@null"
-                    android:text="Buscar equipo"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btnDisconnect"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/btn_secundario"
-                    android:enabled="false"
-                    android:stateListAnimator="@null"
-                    android:text="Desconectar"
-                    android:textAllCaps="false"
-                    android:textColor="@color/azul_asismed"
-                    android:textSize="15sp" />
-            </LinearLayout>
-
-            <!-- Lista de equipos encontrados (se oculta al conectar) -->
-            <LinearLayout
-                android:id="@+id/cardDevices"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_card"
-                android:orientation="vertical"
-                android:padding="12dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Equipos encontrados · toca el tuyo"
-                    android:textColor="@color/texto_suave"
-                    android:textSize="13sp" />
-
                 <LinearLayout
-                    android:id="@+id/listDevices"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:orientation="vertical" />
-            </LinearLayout>
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_panel_oscuro"
+                    android:orientation="vertical"
+                    android:padding="10dp">
 
-            <!-- ===== Presión arterial (tensiómetro) ===== -->
-            <LinearLayout
-                android:id="@+id/panelBp"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_panel_oscuro"
-                android:orientation="vertical"
-                android:padding="14dp"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+                            android:layout_weight="1" android:text="SpO2"
+                            android:textColor="@color/spo2" android:textSize="15sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:text="%" android:textColor="@color/spo2" android:textSize="13sp" />
+                    </LinearLayout>
 
                     <TextView
-                        android:layout_width="0dp"
+                        android:id="@+id/txtSpo2"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Presión arterial"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:text="--"
+                        android:textColor="@color/spo2"
+                        android:textSize="68sp"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/txtBpTime"
-                        android:layout_width="wrap_content"
+                        android:id="@+id/txtPi"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text=""
-                        android:textColor="#90A4AE"
-                        android:textSize="12sp" />
+                        android:gravity="end"
+                        android:text="PI --"
+                        android:textColor="@color/pi"
+                        android:textSize="13sp" />
                 </LinearLayout>
 
                 <LinearLayout
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:orientation="horizontal">
+                    android:layout_marginStart="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_panel_oscuro"
+                    android:orientation="vertical"
+                    android:padding="10dp">
 
-                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                        android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+                            android:layout_weight="1" android:text="FC"
+                            android:textColor="@color/fc" android:textSize="15sp" android:textStyle="bold" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:text="Sistólica" android:textColor="#EF9A9A" android:textSize="13sp"
-                            android:textStyle="bold" />
-                        <TextView android:id="@+id/txtSys" android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" android:text="--"
-                            android:textColor="#FFFFFF" android:textSize="52sp" android:textStyle="bold" />
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:text="mmHg" android:textColor="#78909C" android:textSize="11sp" />
+                            android:text="lpm" android:textColor="@color/fc" android:textSize="13sp" />
                     </LinearLayout>
 
-                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                        android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:text="Diastólica" android:textColor="#CE93D8" android:textSize="13sp"
-                            android:textStyle="bold" />
-                        <TextView android:id="@+id/txtDia" android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" android:text="--"
-                            android:textColor="#FFFFFF" android:textSize="52sp" android:textStyle="bold" />
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:text="mmHg" android:textColor="#78909C" android:textSize="11sp" />
-                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/txtPr"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:text="--"
+                        android:textColor="@color/fc"
+                        android:textSize="68sp"
+                        android:textStyle="bold" />
 
-                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                        android:layout_weight="0.8" android:gravity="center" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:text="Pulso" android:textColor="@color/pulso" android:textSize="13sp"
-                            android:textStyle="bold" />
-                        <TextView android:id="@+id/txtBpPulse" android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" android:text="--"
-                            android:textColor="#FFFFFF" android:textSize="32sp" />
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:text="lpm" android:textColor="#78909C" android:textSize="11sp" />
-                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/txtHeart"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:text="♥"
+                        android:textColor="#3300E676"
+                        android:textSize="13sp" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/txtBpCategory"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_chip"
-                    android:paddingStart="14dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="14dp"
-                    android:paddingBottom="4dp"
-                    android:text="Coloca el brazalete y presiona START en el tensiómetro"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/txtCuff"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="6dp"
-                    android:text=""
-                    android:textColor="#4FC3F7"
-                    android:textSize="13sp"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="Últimas mediciones"
-                    android:textColor="#B0BEC5"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:id="@+id/listBp"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
             </LinearLayout>
 
-            <!-- ===== Valores en vivo ===== -->
+            <!-- ===== Onda de pulso ===== -->
             <LinearLayout
-                android:id="@+id/panelOxi"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:background="@drawable/bg_panel_oscuro"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="10dp">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:text="SpO2 %" android:textColor="@color/spo2" android:textSize="14sp"
-                            android:textStyle="bold" />
-                        <TextView android:id="@+id/txtSpo2" android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" android:text="--"
-                            android:textColor="#FFFFFF" android:textSize="60sp" android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="1dp"
-                        android:layout_height="match_parent"
-                        android:layout_marginTop="8dp"
-                        android:layout_marginBottom="8dp"
-                        android:background="#2A3B47" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:text="Pulso lpm" android:textColor="@color/pulso" android:textSize="14sp"
-                            android:textStyle="bold" />
-                        <TextView android:id="@+id/txtPr" android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" android:text="--"
-                            android:textColor="#FFFFFF" android:textSize="60sp" android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="1dp"
-                        android:layout_height="match_parent"
-                        android:layout_marginTop="8dp"
-                        android:layout_marginBottom="8dp"
-                        android:background="#2A3B47" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="0.7"
-                        android:gravity="center"
-                        android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:text="PI %" android:textColor="@color/pi" android:textSize="14sp"
-                            android:textStyle="bold" />
-                        <TextView android:id="@+id/txtPi" android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" android:text="--"
-                            android:textColor="#FFFFFF" android:textSize="30sp" />
-                    </LinearLayout>
-                </LinearLayout>
+                    android:text="Pletismografía"
+                    android:textColor="#78909C"
+                    android:textSize="12sp" />
 
                 <pe.oximetro.pc60.WaveView
                     android:id="@+id/wave"
                     android:layout_width="match_parent"
-                    android:layout_height="80dp"
-                    android:layout_marginTop="6dp" />
+                    android:layout_height="70dp" />
             </LinearLayout>
 
-            <!-- ===== Curva de medición ===== -->
+            <!-- ===== Curva de saturación y FC ===== -->
             <LinearLayout
-                android:id="@+id/panelTrend"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:background="@drawable/bg_panel_oscuro"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -363,9 +247,9 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Curva de medición"
+                        android:text="Curva de saturación"
                         android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -378,7 +262,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="━ Pulso"
+                        android:text="━ FC"
                         android:textColor="@color/pulso"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -386,111 +270,216 @@
                 <pe.oximetro.pc60.TrendView
                     android:id="@+id/trend"
                     android:layout_width="match_parent"
-                    android:layout_height="190dp"
-                    android:layout_marginTop="8dp" />
+                    android:layout_height="170dp"
+                    android:layout_marginTop="6dp" />
+
+                <TextView
+                    android:id="@+id/txtSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center"
+                    android:text="SpO2 mín -- · máx --   ·   FC prom --   ·   00:00"
+                    android:textColor="#90A4AE"
+                    android:textSize="12sp" />
             </LinearLayout>
 
-            <!-- ===== Resumen ===== -->
+            <!-- ===== Presión arterial ===== -->
             <LinearLayout
-                android:id="@+id/panelSummary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_card"
-                android:orientation="horizontal"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_panel_oscuro"
+                android:orientation="vertical"
                 android:padding="12dp">
 
-                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                    android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                    <TextView android:id="@+id/txtMin" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="--"
-                        android:textColor="@color/texto" android:textSize="20sp" android:textStyle="bold" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="SpO2 mín" android:textColor="@color/texto_suave" android:textSize="12sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="PA  mmHg"
+                        android:textColor="@color/pa"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtBpTime"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="sin medición"
+                        android:textColor="#90A4AE"
+                        android:textSize="12sp" />
                 </LinearLayout>
 
-                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                    android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                    <TextView android:id="@+id/txtMax" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="--"
-                        android:textColor="@color/texto" android:textSize="20sp" android:textStyle="bold" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="SpO2 máx" android:textColor="@color/texto_suave" android:textSize="12sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/txtBpValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:includeFontPadding="false"
+                        android:text="--/--"
+                        android:textColor="@color/pa"
+                        android:textSize="56sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/txtMap"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="PAM --"
+                            android:textColor="#FFCDD2"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/txtBpPulse"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="♥ --"
+                            android:textColor="@color/pulso"
+                            android:textSize="15sp" />
+                    </LinearLayout>
                 </LinearLayout>
 
-                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                    android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                    <TextView android:id="@+id/txtAvgPr" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="--"
-                        android:textColor="@color/texto" android:textSize="20sp" android:textStyle="bold" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="Pulso prom." android:textColor="@color/texto_suave" android:textSize="12sp" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/txtBpCategory"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_chip"
+                    android:paddingStart="12dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="4dp"
+                    android:text="—"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
 
-                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                    android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                    <TextView android:id="@+id/txtTime" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="00:00"
-                        android:textColor="@color/texto" android:textSize="20sp" android:textStyle="bold" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="Tiempo" android:textColor="@color/texto_suave" android:textSize="12sp" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/txtCuff"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:text=""
+                    android:textColor="#4FC3F7"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/btnMeasureBp"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_btn_medir"
+                    android:stateListAnimator="@null"
+                    android:text="MEDIR PA"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Últimas mediciones de PA"
+                    android:textColor="#B0BEC5"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/listBp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
             </LinearLayout>
 
             <!-- ===== Acciones ===== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnDevices"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="3dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_oscuro"
+                    android:stateListAnimator="@null"
+                    android:text="Equipos"
+                    android:textAllCaps="false"
+                    android:textColor="#B0BEC5"
+                    android:textSize="12sp" />
 
                 <Button
                     android:id="@+id/btnShare"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="4dp"
+                    android:layout_height="42dp"
+                    android:layout_marginStart="3dp"
+                    android:layout_marginEnd="3dp"
                     android:layout_weight="1"
-                    android:background="@drawable/btn_secundario"
+                    android:background="@drawable/bg_btn_oscuro"
                     android:stateListAnimator="@null"
-                    android:text="Compartir CSV"
+                    android:text="CSV"
                     android:textAllCaps="false"
-                    android:textColor="@color/azul_asismed"
-                    android:textSize="13sp" />
+                    android:textColor="#B0BEC5"
+                    android:textSize="12sp" />
 
                 <Button
                     android:id="@+id/btnReset"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="4dp"
-                    android:layout_marginEnd="4dp"
+                    android:layout_height="42dp"
+                    android:layout_marginStart="3dp"
+                    android:layout_marginEnd="3dp"
                     android:layout_weight="1"
-                    android:background="@drawable/btn_secundario"
+                    android:background="@drawable/bg_btn_oscuro"
                     android:stateListAnimator="@null"
-                    android:text="Nueva medición"
+                    android:text="Nueva sesión"
                     android:textAllCaps="false"
-                    android:textColor="@color/azul_asismed"
-                    android:textSize="13sp" />
+                    android:textColor="#B0BEC5"
+                    android:textSize="12sp" />
 
                 <Button
                     android:id="@+id/btnRaw"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_height="42dp"
+                    android:layout_marginStart="3dp"
                     android:layout_weight="1"
-                    android:background="@drawable/btn_secundario"
+                    android:background="@drawable/bg_btn_oscuro"
                     android:stateListAnimator="@null"
                     android:text="Diagnóstico"
                     android:textAllCaps="false"
-                    android:textColor="@color/azul_asismed"
-                    android:textSize="13sp" />
+                    android:textColor="#B0BEC5"
+                    android:textSize="12sp" />
             </LinearLayout>
 
-            <!-- Panel de diagnóstico (oculto) -->
+            <!-- Diagnóstico (oculto) -->
             <LinearLayout
                 android:id="@+id/panelDiag"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="10dp"
@@ -521,10 +510,10 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="12dp"
                 android:gravity="center"
                 android:text="ASISMED E.I.R.L. · Uso referencial, no reemplaza la evaluación médica"
-                android:textColor="@color/texto_suave"
+                android:textColor="#546E7A"
                 android:textSize="11sp" />
         </LinearLayout>
     </ScrollView>
