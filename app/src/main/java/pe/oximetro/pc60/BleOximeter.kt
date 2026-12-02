@@ -26,6 +26,10 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
         fun onStatus(text: String, connected: Boolean)
         fun onBytes(data: ByteArray)
         fun onLog(text: String)
+        /** Se encontró un tensiómetro (servicio estándar 0x1810). */
+        fun onBpDevice() {}
+        fun onBloodPressure(r: BpReading) {}
+        fun onCuffPressure(mmHg: Int) {}
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -37,6 +41,9 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
     private val pendingReads = LinkedList<BluetoothGattCharacteristic>()
     private var retries = 0
     private var bytesReceived = 0L
+    private var isBp = false
+    private var lastDevice: BluetoothDevice? = null
+    private var userDisconnected = false
     @Volatile private var lastDataAt = 0L
 
     val isBluetoothOn: Boolean get() = adapter?.isEnabled == true
@@ -80,12 +87,21 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
     fun connect(device: BluetoothDevice) {
         stopScan()
         disconnect()
+        userDisconnected = false
+        lastDevice = device
+        isBp = false
         bytesReceived = 0
         log("Conectando a ${device.name} ${device.address}")
         listener.onStatus("Conectando a ${device.name ?: device.address}…", false)
         gatt = if (Build.VERSION.SDK_INT >= 23)
             device.connectGatt(ctx, false, gattCb, BluetoothDevice.TRANSPORT_LE)
         else device.connectGatt(ctx, false, gattCb)
+    }
+
+    /** Desconexión pedida por el usuario: no reconectar solo. */
+    fun disconnectByUser() {
+        userDisconnected = true
+        disconnect()
     }
 
     fun disconnect() {
@@ -112,7 +128,22 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 g.close()
                 if (gatt == g) gatt = null
-                main.post { listener.onStatus("Desconectado (estado $status)", false) }
+                val dev = lastDevice
+                if (isBp && !userDisconnected && dev != null) {
+                    // Los tensiómetros se desconectan tras enviar la medición.
+                    // Quedamos esperando a que vuelva a aparecer (próxima medición).
+                    main.post { listener.onStatus("Tensiómetro en espera · mide y se conectará solo", false) }
+                    main.postDelayed({
+                        if (!userDisconnected && gatt == null) {
+                            log("Esperando al tensiómetro para reconectar…")
+                            gatt = if (Build.VERSION.SDK_INT >= 23)
+                                dev.connectGatt(ctx, true, gattCb, BluetoothDevice.TRANSPORT_LE)
+                            else dev.connectGatt(ctx, true, gattCb)
+                        }
+                    }, 1_000)
+                } else {
+                    main.post { listener.onStatus("Desconectado (estado $status)", false) }
+                }
             }
         }
 
@@ -148,7 +179,12 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
                     if (KNOWN_DATA_CHARS.any { u.startsWith(it) }) known.add(cccd) else others.add(cccd)
                 }
             }
-            // Primero las características típicas de oxímetros
+            if (g.services.any { it.uuid.toString().lowercase().startsWith(BloodPressure.SERVICE) }) {
+                isBp = true
+                log("Tensiómetro detectado (servicio estándar de presión arterial)")
+                main.post { listener.onBpDevice() }
+            }
+            // Primero las características típicas (presión y oxímetro)
             pendingDescriptors.addAll(known)
             pendingDescriptors.addAll(others)
             val count = pendingDescriptors.size
@@ -192,22 +228,35 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
         // Android 13+
         override fun onCharacteristicChanged(
             g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray
-        ) = deliver(value)
+        ) = deliver(ch, value)
 
         // Android 12 o anterior
         @Deprecated("Usado solo en Android < 13")
         override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
             if (Build.VERSION.SDK_INT >= 33) return
             @Suppress("DEPRECATION")
-            deliver(ch.value ?: return)
+            deliver(ch, ch.value ?: return)
         }
     }
 
-    private fun deliver(value: ByteArray) {
+    private fun deliver(ch: BluetoothGattCharacteristic, value: ByteArray) {
         bytesReceived += value.size
         lastDataAt = System.currentTimeMillis()
         val copy = value.copyOf()
-        main.post { listener.onBytes(copy) }
+        val u = ch.uuid.toString().lowercase()
+        when {
+            u.startsWith(BloodPressure.MEASUREMENT) -> {
+                log("PRESIÓN ${short(ch.uuid)}: " + copy.joinToString(" ") { "%02X".format(it) })
+                val r = BloodPressure.parseMeasurement(copy)
+                if (r != null) main.post { listener.onBloodPressure(r) }
+                else log("  (no se pudo interpretar la medición)")
+            }
+            u.startsWith(BloodPressure.CUFF) -> {
+                val p = BloodPressure.parseCuff(copy)
+                if (p != null) main.post { listener.onCuffPressure(p) }
+            }
+            else -> main.post { listener.onBytes(copy) }
+        }
     }
 
     private fun writeNextDescriptor(g: BluetoothGatt) {
@@ -249,7 +298,8 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
         if (gatt != g) return
         val c = pendingReads.poll() ?: run {
             // Lecturas terminadas: si en 3 s no llega nada, probar comandos de inicio
-            main.postDelayed({ if (gatt == g && bytesReceived == 0L) startProbe(g) }, 3_000)
+            // (nunca en tensiómetros: no hay que mandarles comandos desconocidos)
+            if (!isBp) main.postDelayed({ if (gatt == g && bytesReceived == 0L) startProbe(g) }, 3_000)
             return
         }
         if (!g.readCharacteristic(c)) main.postDelayed({ readNext(g) }, 200)
@@ -422,6 +472,7 @@ class BleOximeter(private val ctx: Context, private val listener: Listener) {
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         // Prefijos de características de datos usadas por oxímetros chinos comunes
         private val KNOWN_DATA_CHARS = listOf(
+            "00002a35", "00002a36", // presión arterial estándar
             "6e400003", // Nordic UART TX (PC-60FW / PC-60NW)
             "0000ffe4", "0000ffe1", "0000fff1", "0000fff4", "0000cdeb",
             "49535343-1e4d", // ISSC / Microchip
