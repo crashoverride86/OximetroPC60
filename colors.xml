@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="azul_asismed">#0A5C8A</color>
+    <color name="azul_claro">#4FC3F7</color>
+    <color name="verde_asismed">#00BFA5</color>
+    <color name="fondo">#EEF3F7</color>
+    <color name="texto">#1C2B36</color>
+    <color name="texto_suave">#607D8B</color>
+    <color name="panel_oscuro">#0F1B24</color>
+    <color name="spo2">#4FC3F7</color>
+    <color name="pulso">#FFB74D</color>
+    <color name="pi">#81C784</color>
+</resources>
