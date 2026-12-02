@@ -11,13 +11,27 @@ android {
         applicationId = "pe.oximetro.pc60"
         minSdk = 23
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.2"
+    }
+
+    // Firma fija: así cada versión nueva se instala encima de la anterior
+    signingConfigs {
+        create("fija") {
+            storeFile = file("oximetro.keystore")
+            storePassword = "android"
+            keyAlias = "oximetro"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("fija")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("fija")
         }
     }
     compileOptions {
