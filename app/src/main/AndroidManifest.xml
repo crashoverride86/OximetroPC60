@@ -30,5 +30,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Recibe la glucosa del CGM (Yuwell Anytime 5) reenviada por JugglucoNG -->
+        <receiver
+            android:name=".GlucoseReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="glucodata.Minute" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

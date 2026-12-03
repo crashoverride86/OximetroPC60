@@ -412,6 +412,81 @@
                     android:orientation="vertical" />
             </LinearLayout>
 
+            <!-- ===== Glucosa (CGM Yuwell Anytime 5 vía JugglucoNG) ===== -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_panel_oscuro"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="GLUCOSA  mg/dL"
+                        android:textColor="#E1BEE7"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtGluTime"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="CGM sin conectar"
+                        android:textColor="#90A4AE"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/txtGlu"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:includeFontPadding="false"
+                        android:text="--"
+                        android:textColor="#E1BEE7"
+                        android:textSize="56sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtGluArrow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:text=""
+                        android:textColor="#E1BEE7"
+                        android:textSize="40sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/txtGluInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="Para ver la glucosa: abre JugglucoNG con tu sensor Anytime 5 y activa el envío a ASISMED (toca Equipos para ver cómo)."
+                    android:textColor="#90A4AE"
+                    android:textSize="12sp" />
+
+                <pe.oximetro.pc60.GlucoseView
+                    android:id="@+id/gluChart"
+                    android:layout_width="match_parent"
+                    android:layout_height="140dp"
+                    android:layout_marginTop="6dp" />
+            </LinearLayout>
+
             <!-- ===== Acciones ===== -->
             <LinearLayout
                 android:layout_width="match_parent"

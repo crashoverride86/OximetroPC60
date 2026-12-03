@@ -55,6 +55,11 @@ class MainActivity : Activity() {
     private lateinit var listBp: LinearLayout
     private lateinit var panelDiag: View
     private lateinit var txtRaw: TextView
+    private lateinit var txtGlu: TextView
+    private lateinit var txtGluArrow: TextView
+    private lateinit var txtGluTime: TextView
+    private lateinit var txtGluInfo: TextView
+    private lateinit var gluChart: GlucoseView
 
     // Datos
     private data class Reading(val time: Long, val spo2: Int, val pr: Int, val pi: Float?)
@@ -95,6 +100,16 @@ class MainActivity : Activity() {
         listBp = findViewById(R.id.listBp)
         panelDiag = findViewById(R.id.panelDiag)
         txtRaw = findViewById(R.id.txtRaw)
+        txtGlu = findViewById(R.id.txtGlu)
+        txtGluArrow = findViewById(R.id.txtGluArrow)
+        txtGluTime = findViewById(R.id.txtGluTime)
+        txtGluInfo = findViewById(R.id.txtGluInfo)
+        gluChart = findViewById(R.id.gluChart)
+        GlucoseStore.listener = { r ->
+            addLine("[GLU] ${r.mgdl} mg/dL ${GlucoseStore.arrow(r.rate)} (${r.sensor ?: "CGM"})")
+            renderGlucose()
+        }
+        renderGlucose()
 
         parser = Pc60Parser(
             onParams = { spo2, pr, pi -> showOxi(spo2, pr, pi) },
@@ -182,6 +197,7 @@ class MainActivity : Activity() {
     private val clock = object : Runnable {
         override fun run() {
             txtClock.text = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+            renderGlucose()
             ui.postDelayed(this, 15_000)
         }
     }
@@ -238,7 +254,12 @@ class MainActivity : Activity() {
         val msg = "Oxímetro: ${prefs.getString("oxi_name", "—")} (${prefs.getString("oxi_mac", "sin vincular")})\n" +
                 "Tensiómetro: ${prefs.getString("bp_name", "—")} (${prefs.getString("bp_mac", "sin vincular")})\n\n" +
                 "La app se conecta sola a estos equipos. Si cambias de equipo, toca \"Olvidar equipos\" " +
-                "y enciende los nuevos para que se vinculen automáticamente."
+                "y enciende los nuevos para que se vinculen automáticamente.\n\n" +
+                "GLUCOSA (Yuwell Anytime 5):\n" +
+                "1. Instala JugglucoNG y conecta allí tu sensor Anytime 5.\n" +
+                "2. En JugglucoNG: Settings → Sharing → Apps on this phone → Glucodata broadcast → marca \"ASISMED Oxímetro\".\n" +
+                "3. La glucosa aparecerá sola en este monitor.\n" +
+                "Nota: el sensor solo se conecta a una app a la vez (JugglucoNG o la app oficial)."
         AlertDialog.Builder(this)
             .setTitle("Equipos vinculados")
             .setMessage(msg)
@@ -315,6 +336,32 @@ class MainActivity : Activity() {
             readings.minOf { it.spo2 }, readings.maxOf { it.spo2 },
             readings.map { it.pr }.average().toInt(), secs / 60, secs % 60
         )
+    }
+
+    // ================= Glucosa (CGM) =================
+
+    private fun renderGlucose() {
+        val all = GlucoseStore.all(this)
+        gluChart.setData(all)
+        val last = all.lastOrNull()
+        if (last == null) {
+            txtGlu.text = "--"; txtGluArrow.text = ""
+            txtGluTime.text = "CGM sin conectar"
+            txtGluInfo.visibility = View.VISIBLE
+            return
+        }
+        val ageMin = (System.currentTimeMillis() - last.time) / 60_000
+        val stale = ageMin > 15
+        val color = Color.parseColor(if (stale) "#78909C" else GlucoseStore.color(last.mgdl))
+        txtGlu.text = last.mgdl.toString()
+        txtGlu.setTextColor(color)
+        txtGluArrow.text = if (stale) "" else GlucoseStore.arrow(last.rate)
+        txtGluArrow.setTextColor(color)
+        txtGluTime.text = if (ageMin < 1) "ahora" else "hace $ageMin min"
+        txtGluInfo.visibility = if (stale) View.VISIBLE else View.GONE
+        if (stale) txtGluInfo.text = "Sin lecturas recientes del sensor. Revisa que JugglucoNG esté conectado al Anytime 5."
+        else if (last.mgdl < 70) { txtGluInfo.visibility = View.VISIBLE; txtGluInfo.text = "⚠ Glucosa baja" }
+        else if (last.mgdl > 250) { txtGluInfo.visibility = View.VISIBLE; txtGluInfo.text = "⚠ Glucosa alta" }
     }
 
     // ================= Tensiómetro =================
@@ -464,7 +511,7 @@ class MainActivity : Activity() {
     }
 
     private fun shareCsv() {
-        if (readings.isEmpty() && bpHistory.isEmpty()) { toast("Aún no hay mediciones"); return }
+        if (readings.isEmpty() && bpHistory.isEmpty() && GlucoseStore.all(this).isEmpty()) { toast("Aún no hay mediciones"); return }
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         val csv = buildString {
             if (readings.isNotEmpty()) {
@@ -475,6 +522,14 @@ class MainActivity : Activity() {
                         .append(r.pr).append(',')
                         .append(r.pi?.let { String.format(Locale.US, "%.1f", it) } ?: "").append('\n')
                 }
+                append('\n')
+            }
+            val glu = GlucoseStore.all(this@MainActivity)
+            if (glu.isNotEmpty()) {
+                append("ASISMED E.I.R.L. - Registro de glucosa (CGM)\n")
+                append("fecha_hora,glucosa_mgdl,tendencia_mgdl_min\n")
+                for (g in glu) append(fmt.format(Date(g.time))).append(',').append(g.mgdl).append(',')
+                    .append(g.rate?.let { String.format(Locale.US, "%.1f", it) } ?: "").append('\n')
                 append('\n')
             }
             if (bpHistory.isNotEmpty()) {
@@ -525,6 +580,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         monitoring = false
+        GlucoseStore.listener = null
         ui.removeCallbacksAndMessages(null)
         scanner.stop()
         oxi.disconnectByUser()
